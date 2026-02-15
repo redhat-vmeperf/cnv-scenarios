@@ -40,7 +40,7 @@ vmRunning: true
 
 # Timeout Configuration (reduced for sanity)
 maxWaitTimeout: "5m"
-jobPause: "1m"
+jobPause: "10s"
 
 # Monitoring Configuration (ES enabled, Prometheus disabled for sanity)
 esServer: ""
