@@ -21,8 +21,8 @@ memory: "512Mi"
 storage: "10Gi"
 
 # Storage Configuration
-storageClassName: "ocs-storagecluster-ceph-rbd"
-volumeMode: "Filesystem"
+storageClassName: "ocs-storagecluster-ceph-rbd-virtualization"
+volumeMode: "Block"
 
 guestOS: linux
 windowsImageUrl: "pvc://openshift-virtualization-os-images/windows-golden"

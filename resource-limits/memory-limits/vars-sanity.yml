@@ -18,7 +18,7 @@ cpuCores: 1
 storage: "10Gi"
 
 # Storage Configuration
-storageClassName: "ocs-storagecluster-ceph-rbd"
+storageClassName: "ocs-storagecluster-ceph-rbd-virtualization"
 volumeMode: "Block"
 
 guestOS: linux

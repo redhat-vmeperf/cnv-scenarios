@@ -32,7 +32,7 @@ windowsRootDiskSize: "100Gi"
 
 # Storage Configuration (minimal)
 storage: "10Gi"
-storageClassName: "ocs-storagecluster-ceph-rbd"
+storageClassName: "ocs-storagecluster-ceph-rbd-virtualization"
 volumeMode: "Block"
 
 # Test Execution Control
