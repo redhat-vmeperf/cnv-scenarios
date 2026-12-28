@@ -34,18 +34,20 @@ validate_config() {
         echo "ERROR: udnName must be a valid DNS label"
         return 2
     fi
-    if ! is_uint_in_range "${vm_count}" 1 253; then
-        echo "ERROR: vmCount must be between 1 and 253"
+    # /16 addressing: IPs are 172.16.(n/256).(n%256) with n=Replica+ipOffset
+    if ! is_uint_in_range "${vm_count}" 1 65000; then
+        echo "ERROR: vmCount must be between 1 and 65000"
         return 2
     fi
     if ! is_uint_in_range "${ip_offset}" 1 254; then
         echo "ERROR: ipOffset must be between 1 and 254"
         return 2
     fi
-    if ((10#${vm_count} + 10#${ip_offset} > 255)); then
-        echo "ERROR: vmCount + ipOffset must not exceed 255"
+    if ((10#${vm_count} + 10#${ip_offset} > 65534)); then
+        echo "ERROR: vmCount + ipOffset must fit in IPv4 /16 host space"
         return 2
     fi
+    # subnetPrefix kept for backward compat (first three octets); /16 uses first two + computed last two
     if ! is_ipv4_prefix "${subnet_prefix}"; then
         echo "ERROR: subnetPrefix must contain three valid IPv4 octets"
         return 2

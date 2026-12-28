@@ -13,7 +13,7 @@ spec:
   template:
     metadata:
       annotations:
-        network.kubevirt.io/addresses: '{"{{.udnName}}": ["{{.subnetPrefix}}.{{add (.Replica | int) (.ipOffset | int)}}"]}'
+        network.kubevirt.io/addresses: '{"{{.udnName}}": ["{{.subnetOctet1 | default "172"}}.{{.subnetOctet2 | default "16"}}.{{div (add (.Replica | int) (.ipOffset | int)) 256}}.{{mod (add (.Replica | int) (.ipOffset | int)) 256}}"]}'
       labels:
         kubevirt-vm: vm-{{.name}}-{{.Replica}}
         test-type: requested-ip-udn
