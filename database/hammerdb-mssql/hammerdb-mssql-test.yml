@@ -86,7 +86,7 @@ jobs:
       rootStorage: {{ .rootStorage | default "100Gi" }}
       dataDisks: {{ .dataDisks | default 1 }}
       diskSize: {{ .diskSize | default "100Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}

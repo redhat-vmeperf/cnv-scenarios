@@ -91,7 +91,7 @@ jobs:
       cpuCores: {{ .cpuCores | default 16 }}
       memory: {{ .memorySize | default "2Gi" }}
       storage: {{ .windowsRootDiskSize | default "100Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}
@@ -113,7 +113,7 @@ jobs:
       # Memory size - can be overridden via CLI
       memory: {{ .memorySize | default "2Gi" }}
       storage: {{ .storage | default "20Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}

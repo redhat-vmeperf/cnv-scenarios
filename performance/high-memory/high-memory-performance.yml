@@ -84,8 +84,8 @@ jobs:
       cpuCores: {{ .cpuCores | default 16 }}
       memory: {{ .highMemory | default "450Gi" }}
       storage: {{ .windowsRootDiskSize | default "100Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
-      volumemode: Block
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
+      volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}
       vmUser: {{ .vmUser | default "Administrator" }}
@@ -113,8 +113,8 @@ jobs:
       cpuCores: {{ .cpuCores | default 16 }}
       memory: {{ .highMemory | default "450Gi" }}
       storage: {{ .storage | default "50Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
-      volumemode: Block
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
+      volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}
       sshPublicKeySecret: {{ $sshPublicKeySecretName }}

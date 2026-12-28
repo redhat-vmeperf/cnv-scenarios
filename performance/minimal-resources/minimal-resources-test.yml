@@ -75,8 +75,8 @@ jobs:
       cpuLimit: {{ .minCpu | default "100m" }}
       memory: {{ .minMemory | default "256Mi" }}
       storage: {{ .minStorage | default "1Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
-      volumemode: Block
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
+      volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}
       vmLabels:

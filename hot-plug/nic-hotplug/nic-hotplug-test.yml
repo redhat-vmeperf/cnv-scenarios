@@ -164,7 +164,7 @@ jobs:
       cpuCores: {{ .cpuCores | default 8 }}
       memory: {{ .memory | default "16Gi" }}
       storage: {{ .windowsRootDiskSize | default "100Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       nicCount: {{ $nicCount }}
       nodeSelector: {{ .nodeSelector | default "" }}
@@ -182,7 +182,7 @@ jobs:
       cpuCores: {{ .cpuCores | default 8 }}
       memory: {{ .memory | default "16Gi" }}
       storage: {{ .windowsRootDiskSize | default "100Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       nicCount: {{ $nicCount }}
       nodeSelector: {{ .nodeSelector | default "" }}
@@ -200,7 +200,7 @@ jobs:
       cpuCores: {{ .cpuCores | default 8 }}
       memory: {{ .memory | default "16Gi" }}
       storage: {{ .storage | default "50Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       nicCount: {{ $nicCount }}
       nodeSelector: {{ .nodeSelector | default "" }}
@@ -216,7 +216,7 @@ jobs:
       cpuCores: {{ .cpuCores | default 8 }}
       memory: {{ .memory | default "16Gi" }}
       storage: {{ .storage | default "50Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       nicCount: {{ $nicCount }}
       nodeSelector: {{ .nodeSelector | default "" }}

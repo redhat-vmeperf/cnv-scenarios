@@ -92,7 +92,7 @@ jobs:
       cpuSockets: {{ .cpuSockets | default 1 }}
       memory: {{ .memory | default "2Gi" }}
       storage: {{ .windowsRootDiskSize | default "100Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}
@@ -117,7 +117,7 @@ jobs:
       bootloaderEfi: {{ .bootloaderEfi | default false }}
       memory: {{ .memory | default "2Gi" }}
       storage: {{ .storage | default "10Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}

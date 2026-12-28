@@ -18,6 +18,7 @@ minStorage: "1Gi"
 
 # Storage Configuration
 storageClassName: "ocs-storagecluster-ceph-rbd-virtualization"
+volumeMode: "Block"
 
 # VM Image Configuration
 osType: "cirros"

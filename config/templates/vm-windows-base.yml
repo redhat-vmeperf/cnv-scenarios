@@ -99,5 +99,5 @@ spec:
           resources:
             requests:
               storage: 40Gi
-          storageClassName: ocs-storagecluster-ceph-rbd
+          storageClassName: ocs-storagecluster-ceph-rbd-virtualization
           volumeMode: Block
