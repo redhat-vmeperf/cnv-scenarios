@@ -1195,7 +1195,8 @@ check_disk_limits() {
                     break
                 fi
 
-                guest_disk_count=$(echo "${blk_devices}" | jq '[.blockdevices[] | select(.type == "disk" and .name != "vda" and .name != "sda" and (.name | startswith("zram") | not) and (.size | test("^[0-9]+(\\.)?[0-9]*[GT]")))] | length')
+                # Exclude virtio root (vda) only; SCSI data disks appear as sda when diskBus=scsi
+                guest_disk_count=$(echo "${blk_devices}" | jq '[.blockdevices[] | select(.type == "disk" and .name != "vda" and (.name | startswith("zram") | not) and (.size | test("^[0-9]+(\\.)?[0-9]*[GT]")))] | length')
             fi
 
             if [ "${guest_disk_count}" != "${expected_disk_count}" ]; then
@@ -1256,7 +1257,8 @@ check_disk_limits() {
                 fi
 
                 local guest_disk_sizes
-                guest_disk_sizes=$(echo "${blk_devices}" | jq -r '.blockdevices[] | select(.type == "disk" and .name != "vda" and .name != "sda" and (.name | startswith("zram") | not) and (.size | test("^[0-9]+(\\.)?[0-9]*[GT]"))) | .size')
+                # Exclude virtio root (vda) only; SCSI data disks appear as sda when diskBus=scsi
+                guest_disk_sizes=$(echo "${blk_devices}" | jq -r '.blockdevices[] | select(.type == "disk" and .name != "vda" and (.name | startswith("zram") | not) and (.size | test("^[0-9]+(\\.)?[0-9]*[GT]"))) | .size')
 
                 for guest_size in ${guest_disk_sizes}; do
                     local guest_size_numeric
