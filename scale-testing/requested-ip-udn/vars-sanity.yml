@@ -1,0 +1,48 @@
+# Requested IP via Primary UDN - Minimal Validation Configuration
+# Minimal resources for quick validation (2 VMs with containerDisk)
+
+# Test Configuration
+testNamespace: "cnv-sanity-requested-ip-udn-TIMESTAMP"
+testName: "cnv-sanity-requested-ip-udn"
+resultsPath: "/tmp/kube-burner-results/sanity-requested-ip-udn"
+runTimestamp: "run-default"
+
+# VM Configuration
+vmCount: 2
+vmName: "rip-udn-vm"
+
+# UDN Configuration
+udnName: "scale-test-udn"
+udnSubnet: "172.16.0.0/16"
+subnetPrefix: "172.16.0"
+ipOffset: 2
+
+# Container Disk (Cirros - has DHCP client for guest IP validation)
+containerDiskImage: "quay.io/kubevirt/cirros-container-disk-demo:latest"
+
+# VM Resources (minimal for Cirros)
+memory: "256Mi"
+
+# SSH Configuration (CirrOS password auth from an in-UDN validator pod)
+vmUser: "cirros"
+vmPassword: "gocubsgo"
+validateSSH: "true"
+sshSamplePercent: 100
+maxSshRetries: 10
+sshRetryDelaySeconds: 5
+# Runs inside the namespace's isolated primary UDN so it can reach guest IPs.
+sshValidatorImage: "image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest"
+
+# Test Execution Control
+counter: 1
+
+# Timeout Configuration
+maxWaitTimeout: "10m"
+jobPause: "1m"
+udnPause: "15s"
+
+# Monitoring Configuration
+esServer: ""
+metadataIndex: "cnv-metadata"
+PROM: ""
+PROM_TOKEN: ""

@@ -1,0 +1,61 @@
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  labels:
+    kubevirt-vm: vm-{{.name}}-{{.Replica}}
+    test-type: requested-ip-udn
+{{- range $key, $value := .vmLabels }}
+    {{ $key }}: {{ $value }}
+{{- end }}
+  name: {{.name}}-{{.Replica}}
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      annotations:
+        network.kubevirt.io/addresses: '{"{{.udnName}}": ["{{.subnetOctet1 | default "172"}}.{{.subnetOctet2 | default "16"}}.{{div (add (.Replica | int) (.ipOffset | int)) 256}}.{{mod (add (.Replica | int) (.ipOffset | int)) 256}}"]}'
+      labels:
+        kubevirt-vm: vm-{{.name}}-{{.Replica}}
+        test-type: requested-ip-udn
+{{- range $key, $value := .vmLabels }}
+        {{ $key }}: {{ $value }}
+{{- end }}
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        devices:
+          disks:
+          - disk:
+              bus: virtio
+            name: rootdisk
+          - disk:
+              bus: virtio
+            name: cloudinitdisk
+          interfaces:
+          - binding:
+              name: l2bridge
+            name: {{.udnName}}
+          rng: {}
+        resources:
+          requests:
+            memory: {{.memory}}
+      networks:
+      - name: {{.udnName}}
+        pod: {}
+      volumes:
+      - containerDisk:
+          image: {{.containerDiskImage}}
+        name: rootdisk
+      - cloudInitNoCloud:
+          userData: |-
+            #cloud-config
+            users:
+              - name: cirros
+                shell: /bin/sh
+                lock_passwd: false
+                plain_text_passwd: "{{.vmPassword}}"
+            chpasswd:
+              expire: false
+            ssh_pwauth: true
+        name: cloudinitdisk
