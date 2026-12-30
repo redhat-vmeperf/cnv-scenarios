@@ -34,7 +34,7 @@ validate_config() {
         echo "ERROR: udnName must be a valid DNS label"
         return 2
     fi
-    # /16 addressing: IPs are 172.16.(n/256).(n%256) with n=Replica+ipOffset
+    # /16 addressing: IPs are <udnOctet0>.<udnOctet1>.(n/256).(n%256) with n=Replica+ipOffset
     if ! is_uint_in_range "${vm_count}" 1 65000; then
         echo "ERROR: vmCount must be between 1 and 65000"
         return 2

@@ -1,3 +1,7 @@
+{{- $udnSubnet := .udnSubnet | default "172.16.0.0/16" -}}
+{{- $netAddr := index (splitList "/" $udnSubnet) 0 -}}
+{{- $octets := splitList "." $netAddr -}}
+{{- $hostNum := add (.Replica | int) (.ipOffset | int) -}}
 apiVersion: kubevirt.io/v1
 kind: VirtualMachine
 metadata:
@@ -13,7 +17,8 @@ spec:
   template:
     metadata:
       annotations:
-        network.kubevirt.io/addresses: '{"{{.udnName}}": ["{{.subnetOctet1 | default "172"}}.{{.subnetOctet2 | default "16"}}.{{div (add (.Replica | int) (.ipOffset | int)) 256}}.{{mod (add (.Replica | int) (.ipOffset | int)) 256}}"]}'
+        # /16 host: <octet0>.<octet1>.(n/256).(n%256) with n=Replica+ipOffset, derived from udnSubnet
+        network.kubevirt.io/addresses: '{"{{.udnName}}": ["{{index $octets 0}}.{{index $octets 1}}.{{div $hostNum 256}}.{{mod $hostNum 256}}"]}'
       labels:
         kubevirt-vm: vm-{{.name}}-{{.Replica}}
         test-type: requested-ip-udn

@@ -6,6 +6,10 @@
 {{- $vmCount := .vmCount | default 10 -}}
 {{- $vmName := .vmName | default "rip-udn-vm" -}}
 {{- $udnName := .udnName | default "scale-test-udn" -}}
+{{- $udnSubnet := .udnSubnet | default "172.16.0.0/16" -}}
+{{- $udnNetAddr := index (splitList "/" $udnSubnet) 0 -}}
+{{- $udnOctets := splitList "." $udnNetAddr -}}
+{{- $subnetPrefix := .subnetPrefix | default (printf "%s.%s.%s" (index $udnOctets 0) (index $udnOctets 1) (index $udnOctets 2)) -}}
 {{- $jobCounterLabelKey := (list $testName "." $kubeBurnerFQDN "/counter") | join "" -}}
 {{- $jobCounterLabelValue := (list "counter-" (.counter | toString)) | join "" -}}
 {{- $testNamespacesLabelKey := (list $kubeBurnerFQDN "/test-name") | join "" -}}
@@ -65,7 +69,7 @@ jobs:
     replicas: 1
     inputVars:
       udnName: {{ $udnName }}
-      udnSubnet: {{ .udnSubnet | default "172.16.0.0/16" }}
+      udnSubnet: {{ $udnSubnet }}
 
 # Create VMs with requested IPs on the Primary UDN
 - name: create-vms
@@ -86,7 +90,7 @@ jobs:
   jobPause: {{ .jobPause | default "1m" }}
   cleanup: false
   defaultMissingKeysWithZero: true
-  beforeCleanup: "config/scripts/check.sh check_requested_ip_udn {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} {{ $nsName }} {{ .vmPassword | default "gocubsgo" }} {{ .vmUser | default "cirros" }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} udnName={{ $udnName }} vmCount={{ $vmCount }} ipOffset={{ .ipOffset | default 2 }} subnetPrefix={{ .subnetPrefix | default "172.16.0" }} validateSSH={{ .validateSSH | default "true" }} sshSamplePercent={{ .sshSamplePercent | default 25 }} maxSshRetries={{ .maxSshRetries | default 10 }} sshRetryDelaySeconds={{ .sshRetryDelaySeconds | default 5 }} sshValidatorImage={{ .sshValidatorImage | default "image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest" }}"
+  beforeCleanup: "config/scripts/check.sh check_requested_ip_udn {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} {{ $nsName }} {{ .vmPassword | default "gocubsgo" }} {{ .vmUser | default "cirros" }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} udnName={{ $udnName }} vmCount={{ $vmCount }} ipOffset={{ .ipOffset | default 2 }} subnetPrefix={{ $subnetPrefix }} validateSSH={{ .validateSSH | default "true" }} sshSamplePercent={{ .sshSamplePercent | default 25 }} maxSshRetries={{ .maxSshRetries | default 10 }} sshRetryDelaySeconds={{ .sshRetryDelaySeconds | default 5 }} sshValidatorImage={{ .sshValidatorImage | default "image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest" }}"
   objects:
   - objectTemplate: vm-requested-ip-udn-template.yml
     replicas: {{ $vmCount }}
@@ -96,8 +100,8 @@ jobs:
       memory: {{ .memory | default "256Mi" }}
       containerDiskImage: {{ .containerDiskImage | default "quay.io/kubevirt/cirros-container-disk-demo:latest" }}
       udnName: {{ $udnName }}
-      udnSubnet: {{ .udnSubnet | default "172.16.0.0/16" }}
-      subnetPrefix: {{ .subnetPrefix | default "172.16.0" }}
+      udnSubnet: {{ $udnSubnet }}
+      subnetPrefix: {{ $subnetPrefix }}
       ipOffset: {{ .ipOffset | default 2 }}
       vmPassword: {{ .vmPassword | default "gocubsgo" }}
       vmLabels:

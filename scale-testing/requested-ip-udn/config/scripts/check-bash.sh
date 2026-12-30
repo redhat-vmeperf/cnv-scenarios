@@ -324,14 +324,22 @@ check_requested_ip_udn() {
         local validator_pod="requested-ip-ssh-validator"
         local validator_ready=false
 
+        # Budget: sample * retries * (retry delay + SSH overhead) + ready/cleanup buffer.
+        # Floor 900s (prior default); cap 7200s so a stuck pod cannot linger unboundedly.
+        local per_attempt_secs=$((ssh_retry_delay_seconds + 15))
+        local validator_secs=$((sample_size * max_ssh_retries * per_attempt_secs + 120))
+        ((validator_secs < 900)) && validator_secs=900
+        ((validator_secs > 7200)) && validator_secs=7200
+
         echo "  Sampling ${sample_size}/${actual_count} VMs for SSH validation"
+        echo "  Validator lifetime: ${validator_secs}s"
         oc delete pod "${validator_pod}" -n "${namespace}" \
             --ignore-not-found=true --wait=true >/dev/null 2>&1 || true
         if oc run "${validator_pod}" -n "${namespace}" \
             --image="${ssh_validator_image}" \
             --labels="app=requested-ip-ssh-validator" \
-            --overrides='{"spec":{"automountServiceAccountToken":false,"activeDeadlineSeconds":900}}' \
-            --restart=Never --command -- sleep 900 >/dev/null 2>&1 &&
+            --overrides="{\"spec\":{\"automountServiceAccountToken\":false,\"activeDeadlineSeconds\":${validator_secs}}}" \
+            --restart=Never --command -- sleep "${validator_secs}" >/dev/null 2>&1 &&
             oc wait -n "${namespace}" --for=condition=Ready \
                 "pod/${validator_pod}" --timeout=2m >/dev/null 2>&1; then
             validator_ready=true
@@ -351,6 +359,12 @@ check_requested_ip_udn() {
                  | if type == "array" then .[0] else . end // empty' \
                 <<<"${vm_json}" 2>/dev/null || true)
             expected_ip="${expected_ip%%/*}"
+
+            if [[ -z "${expected_ip}" ]]; then
+                ((++ssh_fail))
+                echo "  FAIL: ${vm} missing expected IP annotation"
+                continue
+            fi
 
             if [[ "${validator_ready}" == "true" ]]; then
                 while ((attempt < max_ssh_retries)); do
@@ -372,7 +386,7 @@ check_requested_ip_udn() {
                 last_ssh_error="validator pod unavailable"
             fi
 
-            if grep -Fxq -- "${expected_ip}" <<<"${guest_ips}"; then
+            if [[ -n "${expected_ip}" ]] && grep -Fxq -- "${expected_ip}" <<<"${guest_ips}"; then
                 ((++ssh_pass))
                 echo "  PASS: ${vm} guest IPs include expected=${expected_ip}"
             elif [[ -n "${guest_ips}" ]]; then
