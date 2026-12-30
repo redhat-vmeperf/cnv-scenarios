@@ -380,14 +380,15 @@ main() {
             retry_validation check_requested_ip_udn "$@"
             ;;
         *)
-            echo "Usage: $0 check_requested_ip_udn <label_key> <label_value> <namespace> <password> <vm_user> <results_dir> [key=value ...]"
+            echo "Usage: $0 check_requested_ip_udn <label_key> <label_value> <namespace> <results_dir> [key=value ...]"
             return 2
             ;;
     esac
 }
 
-if (($# >= 7)); then
-    results_dir="$7"
+# Argv: $1=func $2=label_key $3=label_value $4=namespace $5=results_dir ...
+if (($# >= 5)); then
+    results_dir="$5"
     mkdir -p "${results_dir}"
     set +e
     main "$@" 2>&1 | tee "${results_dir}/validation.log"
