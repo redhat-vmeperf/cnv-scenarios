@@ -18,7 +18,7 @@ cpuCores: 1
 storage: "10Gi"
 
 # Storage Configuration
-storageClassName: "ocs-storagecluster-ceph-rbd"
+storageClassName: "ocs-storagecluster-ceph-rbd-virtualization"
 volumeMode: "Block"
 
 guestOS: linux
@@ -40,7 +40,7 @@ vmRunning: true
 
 # Timeout Configuration (reduced for sanity)
 maxWaitTimeout: "5m"
-jobPause: "1m"
+jobPause: "10s"
 
 # Monitoring Configuration (ES enabled, Prometheus disabled for sanity)
 esServer: ""

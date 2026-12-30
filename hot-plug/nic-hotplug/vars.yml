@@ -45,7 +45,7 @@ windowsRootDiskSize: "100Gi"
 
 # Storage Configuration
 storage: "50Gi"                            # Storage size for VM disk
-storageClassName: "ocs-storagecluster-ceph-rbd"  # Storage class for PVC provisioning
+storageClassName: "ocs-storagecluster-ceph-rbd-virtualization"  # Storage class for PVC provisioning
 volumeMode: "Block"                        # PVC volume mode
 
 # Test Execution Control

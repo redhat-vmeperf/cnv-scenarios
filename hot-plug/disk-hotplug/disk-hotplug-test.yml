@@ -97,7 +97,7 @@ jobs:
       registryUrl: "{{ .windowsImageUrl }}"
       nodeSelector: {{ .nodeSelector | default "" }}
       storage: {{ .windowsRootDiskSize | default "100Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       DISK_COUNT: {{ $diskCount }}
       vmLabels:
@@ -129,7 +129,7 @@ jobs:
       url: {{ .imageUrl | default "https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2" }}
       nodeSelector: {{ .nodeSelector | default "" }}
       storage: {{ .storage | default "20Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       DISK_COUNT: {{ $diskCount }}
       vmLabels:
@@ -141,7 +141,7 @@ jobs:
       NAMESPACE: {{ $nsName }}
       pvcPrefix: {{ .pvcPrefix | default "hotplug-disk" }}
       pvcSize: {{ .pvcSize | default "10Gi" }}
-      storageClass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageClass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumeMode: {{ .volumeMode | default "Block" }}
 
 # Hotplug disks to the VM

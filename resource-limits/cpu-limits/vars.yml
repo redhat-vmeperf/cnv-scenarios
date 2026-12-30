@@ -39,7 +39,7 @@ memory: "8Gi"                              # Memory allocation per VM
 storage: "10Gi"                            # Storage size for VM disk
 
 # Storage Configuration
-storageClassName: "ocs-storagecluster-ceph-rbd"  # Storage class for PVC provisioning
+storageClassName: "ocs-storagecluster-ceph-rbd-virtualization"  # Storage class for PVC provisioning
 volumeMode: "Block"
 
 # Guest OS: linux (default) or windows — see docs/windows-image-build.md

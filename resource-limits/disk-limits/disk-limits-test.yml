@@ -93,7 +93,7 @@ jobs:
       diskCount: {{ .diskCount | default 1 }}
       rootStorage: {{ .windowsRootDiskSize | default "100Gi" }}
       storage: {{ .diskSize | default "10Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}
@@ -117,7 +117,7 @@ jobs:
       # Disk configuration - can be overridden via CLI
       diskCount: {{ .diskCount | default 1 }}
       storage: {{ .diskSize | default "10Gi" }}
-      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd" }}
+      storageclass: {{ .storageClassName | default "ocs-storagecluster-ceph-rbd-virtualization" }}
       volumemode: {{ .volumeMode | default "Block" }}
       VMIrunning: {{ .vmRunning | default true }}
       nodeSelector: {{ .nodeSelector | default "" }}
