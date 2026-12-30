@@ -90,7 +90,9 @@ jobs:
   jobPause: {{ .jobPause | default "1m" }}
   cleanup: false
   defaultMissingKeysWithZero: true
-  beforeCleanup: "config/scripts/check.sh check_requested_ip_udn {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} {{ $nsName }} {{ .vmPassword | default "gocubsgo" }} {{ .vmUser | default "cirros" }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} udnName={{ $udnName }} vmCount={{ $vmCount }} ipOffset={{ .ipOffset | default 2 }} subnetPrefix={{ $subnetPrefix }} validateSSH={{ .validateSSH | default "true" }} sshSamplePercent={{ .sshSamplePercent | default 25 }} maxSshRetries={{ .maxSshRetries | default 10 }} sshRetryDelaySeconds={{ .sshRetryDelaySeconds | default 5 }} sshValidatorImage={{ .sshValidatorImage | default "image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest" }}"
+  # vmPassword/vmUser are base64 key=vals so spaces and $ survive beforeCleanup word-splitting.
+  # udnSubnet must be /16 (enforced in setup + validate-config); IP math is /16-only.
+  beforeCleanup: "config/scripts/check.sh check_requested_ip_udn {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} {{ $nsName }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} udnName={{ $udnName }} vmCount={{ $vmCount }} ipOffset={{ .ipOffset | default 2 }} subnetPrefix={{ $subnetPrefix }} udnSubnet={{ $udnSubnet }} validateSSH={{ .validateSSH | default "true" }} sshSamplePercent={{ .sshSamplePercent | default 25 }} maxSshRetries={{ .maxSshRetries | default 10 }} sshRetryDelaySeconds={{ .sshRetryDelaySeconds | default 5 }} sshValidatorImage={{ .sshValidatorImage | default "image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest" }} vmPasswordB64={{ .vmPassword | default "gocubsgo" | b64enc }} vmUserB64={{ .vmUser | default "cirros" | b64enc }}"
   objects:
   - objectTemplate: vm-requested-ip-udn-template.yml
     replicas: {{ $vmCount }}

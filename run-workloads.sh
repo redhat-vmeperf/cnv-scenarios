@@ -417,6 +417,20 @@ setup_nic_hotplug() {
     return 0
 }
 
+# Fail fast: requested-ip-udn IP annotation math is /16-only.
+setup_requested_ip_udn() {
+    local vars_file="$1"
+    local udn_subnet="${udnSubnet:-$(get_yaml_value "udnSubnet" "$vars_file" "172.16.0.0/16")}"
+
+    if [[ "${udn_subnet}" != */16 ]]; then
+        logerr "[requested-ip-udn] udnSubnet must be an IPv4 /16 CIDR (got: ${udn_subnet})"
+        logerr "[requested-ip-udn] Requested-IP host math uses /16 only; example: udnSubnet=172.16.0.0/16"
+        return 1
+    fi
+    logmain INFO "[requested-ip-udn] udnSubnet=${udn_subnet} (/16 OK)"
+    return 0
+}
+
 # Dispatcher for test-specific setup
 # Args: $1 = test_name, $2 = vars_file
 run_setup() {
@@ -429,6 +443,9 @@ run_setup() {
             ;;
         nic-hotplug)
             setup_nic_hotplug "$vars_file"
+            ;;
+        requested-ip-udn)
+            setup_requested_ip_udn "$vars_file"
             ;;
         *)
             # No special setup needed

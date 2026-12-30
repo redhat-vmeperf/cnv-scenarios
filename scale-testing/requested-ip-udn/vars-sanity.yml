@@ -11,7 +11,7 @@ runTimestamp: "run-default"
 vmCount: 2
 vmName: "rip-udn-vm"
 
-# UDN Configuration
+# UDN Configuration (/16 only — requested-IP host math uses the /16 host space)
 udnName: "scale-test-udn"
 udnSubnet: "172.16.0.0/16"
 subnetPrefix: "172.16.0"

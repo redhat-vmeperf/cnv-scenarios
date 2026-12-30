@@ -5,125 +5,20 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=validate-config.sh
 source "${SCRIPT_DIR}/validate-config.sh"
+# shellcheck source=helpers.sh
+source "${SCRIPT_DIR}/helpers.sh"
 
 MAX_RETRIES=130
 MAX_SHORT_WAITS=12
 SHORT_WAIT=5
 LONG_WAIT=30
 
-log_validation_start() {
-    local function_name="$1"
-    echo "VALIDATION_START|function=${function_name}|timestamp=$(date -Iseconds)"
-}
-
-log_validation_checkpoint() {
-    local name="$1"
-    local status="$2"
-    local message="${3:-}"
-    echo "VALIDATION_CHECK|name=${name}|status=${status}|message=${message}"
-}
-
-log_validation_end() {
-    local status="$1"
-    local duration="$2"
-    echo "VALIDATION_END|status=${status}|duration=${duration}"
-}
-
-make_validation() {
-    local phase="$1"
-    local status="$2"
-    local message="$3"
-    local details="${4:-}"
-    if [[ -z "${details}" ]]; then
-        details='{}'
-    fi
-
-    jq -cn \
-        --arg phase "${phase}" \
-        --arg status "${status}" \
-        --arg message "${message}" \
-        --argjson details "${details}" \
-        '{phase: $phase, status: $status, message: $message, details: $details}'
-}
-
-save_validation_report() {
-    local test_name="$1"
-    local status="$2"
-    local namespace="$3"
-    local params_json="$4"
-    local validations_json="$5"
-    local results_dir="$6"
-    local exit_code=0
-
-    if [[ "${status}" == "FAILED" ]]; then
-        exit_code=1
-    fi
-    mkdir -p "${results_dir}"
-
-    jq -n \
-        --arg testName "${test_name}" \
-        --arg function "check_${test_name//-/_}" \
-        --arg timestamp "$(date -Iseconds)" \
-        --arg namespace "${namespace}" \
-        --argjson parameters "${params_json}" \
-        --arg overallStatus "${status}" \
-        --argjson exitCode "${exit_code}" \
-        --argjson validations "${validations_json}" \
-        '{
-            testName: $testName,
-            function: $function,
-            timestamp: $timestamp,
-            namespace: $namespace,
-            parameters: $parameters,
-            overallStatus: $overallStatus,
-            exitCode: $exitCode,
-            validations: $validations
-        }' >"${results_dir}/validation-${test_name}.json"
-
-    echo "Validation report saved to: ${results_dir}/validation-${test_name}.json"
-}
-
-remote_command_password_from_pod() {
-    local namespace="$1"
-    local validator_pod="$2"
-    local password="$3"
-    local remote_user="$4"
-    local guest_ip="$5"
-    local command="$6"
-    local output
-
-    output=$(oc exec -n "${namespace}" "${validator_pod}" -- \
-        env VM_SSH_PASSWORD="${password}" VM_SSH_USER="${remote_user}" \
-        VM_SSH_HOST="${guest_ip}" VM_SSH_COMMAND="${command}" \
-        sh -c '
-            askpass_file=$(mktemp)
-            trap '\''rm -f "${askpass_file}"'\'' EXIT
-            printf '\''#!/bin/sh\nprintf "%%s\\n" "$VM_SSH_PASSWORD"\n'\'' > "${askpass_file}"
-            chmod 700 "${askpass_file}"
-            DISPLAY=:0 SSH_ASKPASS="${askpass_file}" SSH_ASKPASS_REQUIRE=force \
-                setsid -w ssh \
-                -o StrictHostKeyChecking=no \
-                -o UserKnownHostsFile=/dev/null \
-                -o PreferredAuthentications=password \
-                -o PubkeyAuthentication=no \
-                -o NumberOfPasswordPrompts=1 \
-                -o ConnectTimeout=10 \
-                -o LogLevel=ERROR \
-                "${VM_SSH_USER}@${VM_SSH_HOST}" "${VM_SSH_COMMAND}"
-        ' 2>&1)
-    local ret=$?
-    printf '%s\n' "${output}"
-    return "${ret}"
-}
-
 check_requested_ip_udn() {
     local label_key="$1"
     local label_value="$2"
     local namespace="$3"
-    local vm_password="$4"
-    local vm_user="$5"
-    local results_dir="$6"
-    shift 6
+    local results_dir="$4"
+    shift 4
 
     local -A cfg
     local arg
@@ -135,15 +30,23 @@ check_requested_ip_udn() {
     local vm_count="${cfg[vmCount]:-10}"
     local ip_offset="${cfg[ipOffset]:-2}"
     local subnet_prefix="${cfg[subnetPrefix]:-172.16.0}"
+    local udn_subnet="${cfg[udnSubnet]:-172.16.0.0/16}"
     local validate_ssh="${cfg[validateSSH]:-true}"
     local ssh_sample_percent="${cfg[sshSamplePercent]:-25}"
     local max_ssh_retries="${cfg[maxSshRetries]:-10}"
     local ssh_retry_delay_seconds="${cfg[sshRetryDelaySeconds]:-5}"
     local ssh_validator_image="${cfg[sshValidatorImage]:-image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest}"
+    # b64 keeps spaces/$ intact across beforeCleanup shell word-splitting
+    local vm_password
+    local vm_user
+    vm_password="$(decode_b64_arg "${cfg[vmPasswordB64]:-}")"
+    vm_user="$(decode_b64_arg "${cfg[vmUserB64]:-}")"
+    [[ -n "${vm_password}" ]] || vm_password="gocubsgo"
+    [[ -n "${vm_user}" ]] || vm_user="cirros"
 
     validate_config "${udn_name}" "${vm_count}" "${ip_offset}" \
         "${subnet_prefix}" "${validate_ssh}" "${ssh_sample_percent}" \
-        "${max_ssh_retries}" "${ssh_retry_delay_seconds}" || return $?
+        "${max_ssh_retries}" "${ssh_retry_delay_seconds}" "${udn_subnet}" || return $?
 
     log_validation_start "check_requested_ip_udn"
     local start_time=${SECONDS}
@@ -158,6 +61,7 @@ check_requested_ip_udn() {
         --argjson vmCount "${vm_count}" \
         --argjson ipOffset "${ip_offset}" \
         --arg subnetPrefix "${subnet_prefix}" \
+        --arg udnSubnet "${udn_subnet}" \
         --arg validateSSH "${validate_ssh}" \
         --argjson sshSamplePercent "${ssh_sample_percent}" \
         --argjson maxSshRetries "${max_ssh_retries}" \
@@ -165,7 +69,8 @@ check_requested_ip_udn() {
         --arg sshValidatorImage "${ssh_validator_image}" \
         '{namespace: $namespace, labelKey: $labelKey, labelValue: $labelValue,
           udnName: $udnName, vmCount: $vmCount, ipOffset: $ipOffset,
-          subnetPrefix: $subnetPrefix, validateSSH: $validateSSH,
+          subnetPrefix: $subnetPrefix, udnSubnet: $udnSubnet,
+          validateSSH: $validateSSH,
           sshSamplePercent: $sshSamplePercent, maxSshRetries: $maxSshRetries,
           sshRetryDelaySeconds: $sshRetryDelaySeconds,
           sshValidatorImage: $sshValidatorImage}')
