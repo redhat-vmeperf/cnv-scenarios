@@ -44,6 +44,7 @@ declare -A TEST_REGISTRY=(
     ["large-disk"]="performance/large-disk:large-disk-performance.yml:yml"
     ["high-memory"]="performance/high-memory:high-memory-performance.yml:yml"
     ["per-host-density"]="scale-testing/per-host-density:per-host-density.yml:yml"
+    ["snapshot-clone-density"]="scale-testing/snapshot-clone-density:snapshot-clone-density.yml:yml"
     ["virt-capacity-benchmark"]="scale-testing/virt-capacity-benchmark:virt-capacity-benchmark.yml:yml"
     ["hammerdb-mssql"]="database/hammerdb-mssql:hammerdb-mssql-test.yml:yml"
 )
@@ -60,6 +61,7 @@ TEST_ORDER=(
     "large-disk"
     "high-memory"
     "per-host-density"
+    "snapshot-clone-density"
     "virt-capacity-benchmark"
 )
 
@@ -73,6 +75,7 @@ declare -A TEST_OS_SUPPORT=(
     ["large-disk"]="both"
     ["nic-hotplug"]="both"
     ["per-host-density"]="both"
+    ["snapshot-clone-density"]="linux"
     ["hammerdb-mssql"]="windows"
     ["minimal-resources"]="linux"
     ["virt-capacity-benchmark"]="linux"
@@ -339,6 +342,57 @@ setup_per_host_density() {
     return 0
 }
 
+# Setup for snapshot-clone-density test (CNV-104702)
+# Args: $1 = vars file path
+# Ensures volumeSnapshotClassName when cloneSource=snapshot; logs A/B path.
+setup_snapshot_clone_density() {
+    local vars_file="$1"
+
+    local clone_source="${cloneSource:-$(get_yaml_value "cloneSource" "$vars_file" "snapshot")}"
+    local snap_class="${volumeSnapshotClassName:-$(get_yaml_value "volumeSnapshotClassName" "$vars_file" "")}"
+    local vms_per_ns="${vmsPerNamespace:-$(get_yaml_value "vmsPerNamespace" "$vars_file" "2")}"
+    local ns_count="${namespaceCount:-$(get_yaml_value "namespaceCount" "$vars_file" "1")}"
+    local storage_class="${storageClassName:-$(get_yaml_value "storageClassName" "$vars_file" "ocs-storagecluster-ceph-rbd-virtualization")}"
+
+    if [[ "$clone_source" == "snapshot" ]]; then
+        if [[ -z "$snap_class" || "$snap_class" == "\"\"" ]]; then
+            snap_class=$(kubectl get volumesnapshotclass -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null |
+                grep -E 'rbdplugin-snapclass|ceph-rbd' | head -1 || true)
+            if [[ -z "$snap_class" ]]; then
+                snap_class=$(kubectl get volumesnapshotclass -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+            fi
+            if [[ -n "$snap_class" ]]; then
+                export volumeSnapshotClassName="$snap_class"
+                sed -i "s#^volumeSnapshotClassName:.*#volumeSnapshotClassName: \"${snap_class}\"#" "$vars_file"
+                logmain INFO "[snapshot-clone-density] Auto-selected volumeSnapshotClassName: $snap_class"
+            else
+                logerr "[snapshot-clone-density] No VolumeSnapshotClass found; set volumeSnapshotClassName=..."
+                return 1
+            fi
+        fi
+    fi
+
+    # Keep processed vars aligned when CLI overrides cloneSource
+    if [[ -n "${cloneSource:-}" ]]; then
+        sed -i "s#^cloneSource:.*#cloneSource: \"${cloneSource}\"#" "$vars_file"
+    fi
+
+    local total_vms=$((vms_per_ns * ns_count))
+    log ""
+    log "Snapshot-Clone Configuration:"
+    log "  cloneSource=${clone_source}"
+    log "  storageClassName=${storage_class}"
+    if [[ "$clone_source" == "snapshot" ]]; then
+        log "  volumeSnapshotClassName=${volumeSnapshotClassName:-$snap_class}"
+    fi
+    log "  namespaceCount=${ns_count}"
+    log "  vmsPerNamespace=${vms_per_ns}"
+    log "  totalVMs=${total_vms}"
+    log ""
+
+    return 0
+}
+
 # Setup for nic-hotplug test
 # Args: $1 = processed kube-burner vars file path (materialize baseInterface / nicCount into this file)
 setup_nic_hotplug() {
@@ -424,6 +478,9 @@ run_setup() {
         per-host-density)
             setup_per_host_density "$vars_file"
             ;;
+        snapshot-clone-density)
+            setup_snapshot_clone_density "$vars_file"
+            ;;
         nic-hotplug)
             setup_nic_hotplug "$vars_file"
             ;;
@@ -464,6 +521,30 @@ cleanup_per_host_density() {
     return 0
 }
 
+# Cleanup for snapshot-clone-density (label-based; supports multi-ns iterations)
+# Args: $1 = vars file path
+cleanup_snapshot_clone_density() {
+    local vars_file="$1"
+    local do_cleanup="${cleanup:-$(get_yaml_value "cleanup" "$vars_file" "true")}"
+    local test_label
+    test_label="$(get_yaml_value "testName" "$vars_file" "cnv-snapshot-clone-density")"
+
+    if [[ "$do_cleanup" != "true" ]]; then
+        logmain INFO "[snapshot-clone-density] Cleanup disabled - namespaces preserved"
+        return 0
+    fi
+
+    logmain INFO "[snapshot-clone-density] Cleanup enabled - deleting ns labeled test-name=${test_label}"
+    local deleted_count
+    deleted_count=$(kubectl delete ns -l "kube-burner.io/test-name=${test_label}" --wait=false 2>/dev/null | wc -l || echo "0")
+    if [[ "$deleted_count" -gt 0 ]]; then
+        logmain INFO "[snapshot-clone-density] Initiated deletion of ${deleted_count} namespace(s)"
+    else
+        logmain INFO "[snapshot-clone-density] No test namespaces found to delete"
+    fi
+    return 0
+}
+
 # Generic cleanup: delete the test namespace after completion
 # Reads testNamespace from the resolved vars file and deletes it.
 # Respects the 'cleanup' env var (defaults to true).
@@ -499,6 +580,9 @@ run_cleanup() {
     case "$test_name" in
         per-host-density)
             cleanup_per_host_density "$vars_file"
+            ;;
+        snapshot-clone-density)
+            cleanup_snapshot_clone_density "$vars_file"
             ;;
         *)
             # Generic cleanup: delete the test namespace
