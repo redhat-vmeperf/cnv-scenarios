@@ -8,14 +8,21 @@ resultsPath: "/tmp/kube-burner-results/requested-ip-udn"
 runTimestamp: "run-default"
 
 # VM Configuration
+# Full mode ships 100 VMs (routine regression size).
+# Requested-IP math is /16 only. That host space can hold 500+ VMs;
+# set vmCount and the wait timeouts explicitly when you want that scale.
 vmCount: 100
 vmName: "rip-udn-vm"
 
-# UDN Configuration (/16 only — requested-IP host math uses the /16 host space)
+# UDN (/16 only). Replica starts at 1, so ipOffset must be >= 2
+# (the first requested address is 1+ipOffset; .1 is the UDN gateway).
 udnName: "scale-test-udn"
-udnSubnet: "172.16.0.0/16"
-subnetPrefix: "172.16.0"
+# Default lab-safe /16 (172.16.0.0/16 often overlaps node primary ifaddrs; preflight rejects that).
+udnSubnet: "10.200.0.0/16"
 ipOffset: 2
+# Physical NIC overlap fails the preflight unless this is true.
+# Cluster-network overlap always fails. Preflight needs python3 (ipaddress).
+allowSubnetOverlap: false
 
 # Container Disk (Cirros - has DHCP client for guest IP validation)
 containerDiskImage: "quay.io/kubevirt/cirros-container-disk-demo:latest"

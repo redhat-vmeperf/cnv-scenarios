@@ -417,17 +417,19 @@ setup_nic_hotplug() {
     return 0
 }
 
-# Fail fast: requested-ip-udn IP annotation math is /16-only.
+# Fail fast: /16 check, ipOffset, and subnet overlap before any VM is created.
 setup_requested_ip_udn() {
     local vars_file="$1"
-    local udn_subnet="${udnSubnet:-$(get_yaml_value "udnSubnet" "$vars_file" "172.16.0.0/16")}"
+    local preflight="${SCRIPT_DIR}/scale-testing/requested-ip-udn/config/scripts/preflight-subnet.sh"
 
-    if [[ "${udn_subnet}" != */16 ]]; then
-        logerr "[requested-ip-udn] udnSubnet must be an IPv4 /16 CIDR (got: ${udn_subnet})"
-        logerr "[requested-ip-udn] Requested-IP host math uses /16 only; example: udnSubnet=172.16.0.0/16"
+    if [[ ! -f "${preflight}" ]]; then
+        logerr "[requested-ip-udn] Preflight script missing: ${preflight}"
         return 1
     fi
-    logmain INFO "[requested-ip-udn] udnSubnet=${udn_subnet} (/16 OK)"
+    if ! bash "${preflight}" "${vars_file}"; then
+        logerr "[requested-ip-udn] Subnet preflight failed"
+        return 1
+    fi
     return 0
 }
 
@@ -769,11 +771,20 @@ run_single_test() {
     # Run test-specific setup (pass temp_vars for reading config values)
     if ! run_setup "$test_name" "$temp_vars"; then
         logerr "[$qualified_name] Setup failed"
+        local setup_val setup_status setup_file
+        setup_val=$(get_validation_info "$results_path" "$test_name")
+        setup_status="${setup_val%%|*}"
+        setup_file="${setup_val#*|}"
         TEST_RESULTS[$qualified_name]=1
         TEST_DURATIONS[$qualified_name]=0
         TEST_PATHS[$qualified_name]="$results_path"
-        TEST_VALIDATIONS[$qualified_name]="SETUP_FAILED"
-        TEST_VAL_FILES[$qualified_name]=""
+        if [[ -n "${setup_file}" && "${setup_status}" != "N/A" ]]; then
+            TEST_VALIDATIONS[$qualified_name]="${setup_status}"
+            TEST_VAL_FILES[$qualified_name]="${setup_file}"
+        else
+            TEST_VALIDATIONS[$qualified_name]="SETUP_FAILED"
+            TEST_VAL_FILES[$qualified_name]=""
+        fi
         return 1
     fi
     

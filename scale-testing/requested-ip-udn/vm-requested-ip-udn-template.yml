@@ -1,4 +1,4 @@
-{{- $udnSubnet := .udnSubnet | default "172.16.0.0/16" -}}
+{{- $udnSubnet := .udnSubnet -}}
 {{- $netAddr := index (splitList "/" $udnSubnet) 0 -}}
 {{- $octets := splitList "." $netAddr -}}
 {{- $hostNum := add (.Replica | int) (.ipOffset | int) -}}

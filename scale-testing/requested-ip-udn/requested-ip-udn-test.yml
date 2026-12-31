@@ -6,10 +6,7 @@
 {{- $vmCount := .vmCount | default 10 -}}
 {{- $vmName := .vmName | default "rip-udn-vm" -}}
 {{- $udnName := .udnName | default "scale-test-udn" -}}
-{{- $udnSubnet := .udnSubnet | default "172.16.0.0/16" -}}
-{{- $udnNetAddr := index (splitList "/" $udnSubnet) 0 -}}
-{{- $udnOctets := splitList "." $udnNetAddr -}}
-{{- $subnetPrefix := .subnetPrefix | default (printf "%s.%s.%s" (index $udnOctets 0) (index $udnOctets 1) (index $udnOctets 2)) -}}
+{{- $udnSubnet := .udnSubnet -}}
 {{- $jobCounterLabelKey := (list $testName "." $kubeBurnerFQDN "/counter") | join "" -}}
 {{- $jobCounterLabelValue := (list "counter-" (.counter | toString)) | join "" -}}
 {{- $testNamespacesLabelKey := (list $kubeBurnerFQDN "/test-name") | join "" -}}
@@ -89,10 +86,11 @@ jobs:
   maxWaitTimeout: {{ .maxWaitTimeout | default "10m" }}
   jobPause: {{ .jobPause | default "1m" }}
   cleanup: false
-  defaultMissingKeysWithZero: true
+  # Missing IP-math keys must fail the render. Zero is a dangerous offset.
+  defaultMissingKeysWithZero: false
   # vmPassword/vmUser are base64 key=vals so spaces and $ survive beforeCleanup word-splitting.
-  # udnSubnet must be /16 (enforced in setup + validate-config); IP math is /16-only.
-  beforeCleanup: "config/scripts/check.sh check_requested_ip_udn {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} {{ $nsName }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} udnName={{ $udnName }} vmCount={{ $vmCount }} ipOffset={{ .ipOffset | default 2 }} subnetPrefix={{ $subnetPrefix }} udnSubnet={{ $udnSubnet }} validateSSH={{ .validateSSH | default "true" }} sshSamplePercent={{ .sshSamplePercent | default 25 }} maxSshRetries={{ .maxSshRetries | default 10 }} sshRetryDelaySeconds={{ .sshRetryDelaySeconds | default 5 }} sshValidatorImage={{ .sshValidatorImage | default "image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest" }} vmPasswordB64={{ .vmPassword | default "gocubsgo" | b64enc }} vmUserB64={{ .vmUser | default "cirros" | b64enc }}"
+  # udnSubnet and ipOffset have no defaults here; vars files are the source of truth.
+  beforeCleanup: "config/scripts/check.sh check_requested_ip_udn {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} {{ $nsName }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} udnName={{ $udnName }} vmCount={{ $vmCount }} ipOffset={{ .ipOffset }} udnSubnet={{ $udnSubnet }} validateSSH={{ .validateSSH | default "true" }} sshSamplePercent={{ .sshSamplePercent | default 25 }} maxSshRetries={{ .maxSshRetries | default 10 }} sshRetryDelaySeconds={{ .sshRetryDelaySeconds | default 5 }} sshValidatorImage={{ .sshValidatorImage | default "image-registry.openshift-image-registry.svc:5000/openshift/network-tools:latest" }} vmPasswordB64={{ .vmPassword | default "gocubsgo" | b64enc }} vmUserB64={{ .vmUser | default "cirros" | b64enc }}"
   objects:
   - objectTemplate: vm-requested-ip-udn-template.yml
     replicas: {{ $vmCount }}
@@ -103,8 +101,7 @@ jobs:
       containerDiskImage: {{ .containerDiskImage | default "quay.io/kubevirt/cirros-container-disk-demo:latest" }}
       udnName: {{ $udnName }}
       udnSubnet: {{ $udnSubnet }}
-      subnetPrefix: {{ $subnetPrefix }}
-      ipOffset: {{ .ipOffset | default 2 }}
+      ipOffset: {{ .ipOffset }}
       vmPassword: {{ .vmPassword | default "gocubsgo" }}
       vmLabels:
         {{ $jobCounterLabelKey }}: {{ $jobCounterLabelValue }}

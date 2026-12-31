@@ -11,11 +11,13 @@ runTimestamp: "run-default"
 vmCount: 2
 vmName: "rip-udn-vm"
 
-# UDN Configuration (/16 only — requested-IP host math uses the /16 host space)
+# UDN (/16 only). ipOffset must be >= 2 (.1 is the UDN gateway).
+# allowSubnetOverlap bypasses physical NIC overlaps only.
 udnName: "scale-test-udn"
-udnSubnet: "172.16.0.0/16"
-subnetPrefix: "172.16.0"
+# Avoid 172.16.0.0/16 on labs where node primary ifaddrs use that range (preflight will fail).
+udnSubnet: "10.200.0.0/16"
 ipOffset: 2
+allowSubnetOverlap: false
 
 # Container Disk (Cirros - has DHCP client for guest IP validation)
 containerDiskImage: "quay.io/kubevirt/cirros-container-disk-demo:latest"
