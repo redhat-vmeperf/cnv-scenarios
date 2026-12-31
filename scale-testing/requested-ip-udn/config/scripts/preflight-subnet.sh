@@ -90,6 +90,7 @@ fail_preflight() {
     return 1
 }
 
+# Optional discovery: soft-fail to {} (UDN/NAD/KubeVirt lists may be empty or missing CRDs).
 capture_json() {
     local dest="$1"
     shift
@@ -98,6 +99,17 @@ capture_json() {
     fi
     echo '{}' >"${dest}"
     return 0
+}
+
+# Required discovery: fail closed when oc cannot read cluster networks / nodes.
+capture_json_required() {
+    local dest="$1"
+    shift
+    if "$@" >"${dest}" 2>/dev/null && jq -e 'type == "object"' "${dest}" >/dev/null 2>&1; then
+        return 0
+    fi
+    echo '{}' >"${dest}"
+    return 1
 }
 
 check_numeric_config() {
@@ -125,8 +137,16 @@ check_numeric_config() {
 
 collect_inputs() {
     local dir="$1"
-    capture_json "${dir}/network.json" oc get network.config.openshift.io cluster -o json
-    capture_json "${dir}/nodes.json" oc get nodes -o json
+
+    if ! capture_json_required "${dir}/network.json" \
+        oc get network.config.openshift.io cluster -o json; then
+        echo "failed to read network.config.openshift.io/cluster"
+        return 1
+    fi
+    if ! capture_json_required "${dir}/nodes.json" oc get nodes -o json; then
+        echo "failed to read nodes"
+        return 1
+    fi
     capture_json "${dir}/udns.json" oc get userdefinednetworks -A -o json
     capture_json "${dir}/cudns.json" oc get clusteruserdefinednetworks -o json
     capture_json "${dir}/nads.json" oc get net-attach-def -A -o json
@@ -135,6 +155,7 @@ collect_inputs() {
         -o jsonpath='{.data.ovnkube\.conf}' >"${dir}/ovn.conf" 2>/dev/null; then
         : >"${dir}/ovn.conf"
     fi
+    return 0
 }
 
 nmstate_present() {
@@ -302,7 +323,13 @@ preflight_main() {
 
     work=$(mktemp -d)
     trap 'rm -rf "${work}"' RETURN
-    collect_inputs "${work}"
+    if ! collect_msg=$(collect_inputs "${work}"); then
+        details=$(jq -cn --arg reason "${collect_msg:-discovery}" '{reason: $reason}')
+        fail_preflight "${report_dir}" "${namespace}" \
+            "required network discovery failed: ${collect_msg:-unknown}; refusing to continue with empty inventory" \
+            "${details}" "${udn_subnet}" "${ip_offset}" "${allow}"
+        return 1
+    fi
     if nmstate_present; then
         has_nmstate="true"
         capture_json "${work}/nmstate.json" oc get nodenetworkstates.nmstate.io -o json

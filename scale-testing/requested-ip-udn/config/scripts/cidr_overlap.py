@@ -80,38 +80,66 @@ def collect_network(doc, found, seen):
         add_cidr(found, seen, cidr, "network.serviceNetwork")
 
 
-def collect_nodes(doc, found, seen):
+# Cluster-side node annotations (OVN pod/join topology).
+_NODE_CLUSTER_ANNOTATIONS = ("k8s.ovn.org/node-subnets",)
+# Host NIC addresses: physical-overlap policy (allowSubnetOverlap can bypass).
+_NODE_PHYSICAL_ANNOTATIONS = (
+    "k8s.ovn.org/node-primary-ifaddr",
+    "k8s.ovn.org/host-cidrs",
+)
+
+
+def _collect_annotation(found, seen, name, key, raw):
+    source = f"node.annotation/{name}/{key}"
+    if not isinstance(raw, str):
+        return
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        add_matches(found, seen, raw, source)
+        return
+    walk_strings(found, seen, parsed, source)
+
+
+def collect_nodes(doc, cluster, seen_cluster, physical, seen_physical):
     for node in (doc or {}).get("items") or []:
         meta = node.get("metadata") or {}
         name = meta.get("name") or "node"
         spec = node.get("spec") or {}
         for cidr in spec.get("podCIDRs") or []:
-            add_cidr(found, seen, cidr, f"node.podCIDR/{name}")
+            add_cidr(cluster, seen_cluster, cidr, f"node.podCIDR/{name}")
         pod_cidr = spec.get("podCIDR")
         if isinstance(pod_cidr, str):
-            add_cidr(found, seen, pod_cidr, f"node.podCIDR/{name}")
+            add_cidr(cluster, seen_cluster, pod_cidr, f"node.podCIDR/{name}")
         annotations = meta.get("annotations") or {}
-        for key in ("k8s.ovn.org/node-subnets", "k8s.ovn.org/node-primary-ifaddr"):
-            raw = annotations.get(key)
-            if not isinstance(raw, str):
-                continue
-            try:
-                parsed = json.loads(raw)
-            except json.JSONDecodeError:
-                add_matches(found, seen, raw, f"node.annotation/{name}/{key}")
-                continue
-            walk_strings(found, seen, parsed, f"node.annotation/{name}/{key}")
+        for key in _NODE_CLUSTER_ANNOTATIONS:
+            _collect_annotation(cluster, seen_cluster, name, key, annotations.get(key))
+        for key in _NODE_PHYSICAL_ANNOTATIONS:
+            _collect_annotation(
+                physical, seen_physical, name, key, annotations.get(key)
+            )
+
+
+def _layer_subnets(block):
+    cidrs = []
+    for entry in (block or {}).get("subnets") or []:
+        if isinstance(entry, str):
+            cidrs.append(entry)
+        elif isinstance(entry, dict):
+            cidrs.append(entry.get("cidr"))
+    return cidrs
 
 
 def udn_subnets(spec):
+    """Collect UDN/CUDN subnets from layer2/layer3 (top-level or under spec.network)."""
     cidrs = []
-    for layer in ("layer2", "layer3"):
-        block = spec.get(layer) or {}
-        for entry in block.get("subnets") or []:
-            if isinstance(entry, str):
-                cidrs.append(entry)
-            elif isinstance(entry, dict):
-                cidrs.append(entry.get("cidr"))
+    specs_to_scan = [spec or {}]
+    nested = (spec or {}).get("network")
+    if isinstance(nested, dict):
+        specs_to_scan.append(nested)
+    for scan in specs_to_scan:
+        for layer in ("layer2", "layer3"):
+            cidrs.extend(_layer_subnets(scan.get(layer)))
     return cidrs
 
 
@@ -147,11 +175,13 @@ def collect_nads(doc, found, seen):
             if isinstance(ipam, dict):
                 for key in ("range", "subnet", "network"):
                     add_cidr(found, seen, ipam.get(key), source)
+                # host-local nested form: "ranges": [[{"subnet": "10.x.0.0/24"}, ...]]
+                if "ranges" in ipam:
+                    walk_strings(found, seen, ipam.get("ranges"), source)
             else:
                 walk_strings(found, seen, parsed, source)
         elif isinstance(config, dict):
             walk_strings(found, seen, config, source)
-
 
 def collect_kubevirt(doc, found, seen):
     for item in (doc or {}).get("items") or []:
@@ -230,7 +260,13 @@ def analyze(payload):
     namespace = str(payload.get("namespace") or "")
 
     collect_network(payload.get("network"), cluster, seen_cluster)
-    collect_nodes(payload.get("nodes"), cluster, seen_cluster)
+    collect_nodes(
+        payload.get("nodes"),
+        cluster,
+        seen_cluster,
+        physical,
+        seen_physical,
+    )
     collect_udns(
         payload.get("udns"), cluster, seen_cluster, udn_name, namespace, candidate
     )
@@ -301,6 +337,110 @@ def self_test():
     assert any(item["source"].startswith("udn/other-ns/") for item in result["clusterOverlaps"])
     assert not any("scale-test-udn" in item["source"] for item in result["clusterOverlaps"])
     assert result["physicalOverlaps"], result
+
+    # CUDN nests layer2 under spec.network
+    cudn = analyze(
+        {
+            "candidate": "10.50.0.0/16",
+            "udnName": "x",
+            "namespace": "demo",
+            "nmstatePresent": False,
+            "network": payload["network"],
+            "nodes": {"items": []},
+            "udns": {"items": []},
+            "cudns": {
+                "items": [
+                    {
+                        "metadata": {"name": "lab-cudn"},
+                        "spec": {
+                            "network": {"layer2": {"subnets": ["10.50.10.0/24"]}}
+                        },
+                    }
+                ]
+            },
+            "nads": {"items": []},
+            "kubevirt": {"items": []},
+            "ovnConf": "",
+            "nmstate": None,
+        }
+    )
+    assert cudn["ok"] and any(
+        item["source"].startswith("udn//lab-cudn") for item in cudn["clusterOverlaps"]
+    ), cudn
+
+    # node-primary-ifaddr is physical, not hard cluster reject
+    primary = analyze(
+        {
+            "candidate": "172.16.0.0/16",
+            "udnName": "x",
+            "namespace": "demo",
+            "nmstatePresent": False,
+            "network": payload["network"],
+            "nodes": {
+                "items": [
+                    {
+                        "metadata": {
+                            "name": "worker-a",
+                            "annotations": {
+                                "k8s.ovn.org/node-primary-ifaddr": json.dumps(
+                                    {"ipv4": "172.16.0.5/16"}
+                                )
+                            },
+                        }
+                    }
+                ]
+            },
+            "udns": {"items": []},
+            "cudns": {"items": []},
+            "nads": {"items": []},
+            "kubevirt": {"items": []},
+            "ovnConf": "",
+            "nmstate": None,
+        }
+    )
+    assert primary["ok"]
+    assert not primary["clusterOverlaps"], primary
+    assert any(
+        "node-primary-ifaddr" in item["source"] for item in primary["physicalOverlaps"]
+    ), primary
+
+    # NAD host-local nested ranges
+    nad = analyze(
+        {
+            "candidate": "10.77.0.0/16",
+            "udnName": "x",
+            "namespace": "demo",
+            "nmstatePresent": False,
+            "network": payload["network"],
+            "nodes": {"items": []},
+            "udns": {"items": []},
+            "cudns": {"items": []},
+            "nads": {
+                "items": [
+                    {
+                        "metadata": {"name": "hostlocal", "namespace": "ns1"},
+                        "spec": {
+                            "config": json.dumps(
+                                {
+                                    "ipam": {
+                                        "type": "host-local",
+                                        "ranges": [[{"subnet": "10.77.1.0/24"}]],
+                                    }
+                                }
+                            )
+                        },
+                    }
+                ]
+            },
+            "kubevirt": {"items": []},
+            "ovnConf": "",
+            "nmstate": None,
+        }
+    )
+    assert nad["ok"] and any(
+        item["source"].startswith("nad/ns1/hostlocal") for item in nad["clusterOverlaps"]
+    ), nad
+
     quiet = analyze(
         {
             "candidate": "10.20.0.0/16",
@@ -324,7 +464,6 @@ def self_test():
     assert not not16["ok"]
     print("cidr_overlap self-test PASS")
     return 0
-
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Compare udnSubnet with cluster and node CIDRs")
