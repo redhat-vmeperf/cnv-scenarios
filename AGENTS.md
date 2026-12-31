@@ -92,12 +92,18 @@ Central orchestrator. Key internals:
 - `wrapper.sh`: Dispatcher that resolves `check.sh` path, creates results dir, pipes output to tee, preserves exit code.
 
 **Local scripts** (`scale-testing/*/config/scripts/check.sh`):
-- Used by per-host-density and virt-capacity-benchmark.
-- Separate copies because they need **percentage-based sampling** (validate N% of VMs via SSH) rather than validating all VMs.
+- Used by per-host-density, virt-capacity-benchmark, and requested-ip-udn.
+- Scale scenarios call this local script **directly** from `beforeCleanup`. They do not use `wrapper.sh`. The local script creates the results directory, tees its log, and preserves the exit code.
+- kube-burner runs that file with `/bin/sh -s` (the shebang is ignored; see kube-burner `pkg/util/bash.go`). On RHEL and Fedora `/bin/sh` is bash, so bash syntax in the local script is valid. Do not add a `/bin/sh` re-exec shim for that. `BASH_SOURCE` is empty under `sh -s`; source helpers with a scenario-relative path (`config/scripts/...`).
+- **Report schema target** for local scripts is the global camelCase document from `save_validation_report`: `testName`, `function`, `timestamp`, `namespace`, `parameters`, `overallStatus` (`SUCCESS` or `FAILED`), `exitCode`, and `validations[]` of `{phase, status, message, details}`. per-host-density and virt-capacity-benchmark still emit their older shape. New and updated local scripts should use this camelCase schema. `run-workloads.sh` treats `overallStatus` `SUCCESS` or `PASS` as a passing validation.
+- requested-ip-udn also runs `config/scripts/preflight-subnet.sh` from `setup_requested_ip_udn`. That preflight needs `python3` (stdlib `ipaddress`) to compare `udnSubnet` with cluster and node networks. `allowSubnetOverlap=true` permits physical-interface overlaps only. Cluster-network overlaps still fail.
 
-**How validation is triggered**: kube-burner's `beforeCleanup` hook in scenario config files calls `wrapper.sh` with the validation function name and parameters as Go template expansions:
+**How validation is triggered**: kube-burner's `beforeCleanup` hook calls `wrapper.sh` for non-scale scenarios, and the scenario-local `check.sh` for scale scenarios:
 ```yaml
+# non-scale
 beforeCleanup: "../../config/scripts/wrapper.sh check_cpu_limits {{ $jobCounterLabelKey }} ..."
+# scale (path is relative to the scenario directory)
+beforeCleanup: "config/scripts/check.sh check_requested_ip_udn ..."
 ```
 
 ### Scenario Structure
@@ -261,8 +267,8 @@ Detailed comparison of what each validation phase checks on Linux vs Windows. Ph
 1. Create directory under the appropriate category with config, vars, vars-sanity, and template files.
 2. Add entry to `TEST_REGISTRY` in `run-workloads.sh`: `["my-scenario"]="category/my-scenario:my-scenario-test.yml:yml"`
 3. Add to `TEST_ORDER` array.
-4. Add validation function to `config/scripts/check.sh` (or create local check.sh for scale scenarios).
-5. Wire validation via `beforeCleanup` in the kube-burner config calling `wrapper.sh`.
+4. Add validation function to `config/scripts/check.sh`, or a local `check.sh` for scale scenarios.
+5. Wire validation via `beforeCleanup`. Non-scale scenarios call `wrapper.sh`. Scale scenarios call their local `config/scripts/check.sh` (not `wrapper.sh`) and should emit the camelCase report schema above.
 6. If pre-execution setup is needed (auto-detection, etc.), add a `setup_*` function and register it in `run_setup()`.
 
 ## Common Pitfalls Quick Reference

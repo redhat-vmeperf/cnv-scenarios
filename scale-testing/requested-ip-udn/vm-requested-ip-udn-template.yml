@@ -1,0 +1,66 @@
+{{- $udnSubnet := .udnSubnet -}}
+{{- $netAddr := index (splitList "/" $udnSubnet) 0 -}}
+{{- $octets := splitList "." $netAddr -}}
+{{- $hostNum := add (.Replica | int) (.ipOffset | int) -}}
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  labels:
+    kubevirt-vm: vm-{{.name}}-{{.Replica}}
+    test-type: requested-ip-udn
+{{- range $key, $value := .vmLabels }}
+    {{ $key }}: {{ $value }}
+{{- end }}
+  name: {{.name}}-{{.Replica}}
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      annotations:
+        # /16 host: <octet0>.<octet1>.(n/256).(n%256) with n=Replica+ipOffset, derived from udnSubnet
+        network.kubevirt.io/addresses: '{"{{.udnName}}": ["{{index $octets 0}}.{{index $octets 1}}.{{div $hostNum 256}}.{{mod $hostNum 256}}"]}'
+      labels:
+        kubevirt-vm: vm-{{.name}}-{{.Replica}}
+        test-type: requested-ip-udn
+{{- range $key, $value := .vmLabels }}
+        {{ $key }}: {{ $value }}
+{{- end }}
+    spec:
+      domain:
+        cpu:
+          cores: 1
+        devices:
+          disks:
+          - disk:
+              bus: virtio
+            name: rootdisk
+          - disk:
+              bus: virtio
+            name: cloudinitdisk
+          interfaces:
+          - binding:
+              name: l2bridge
+            name: {{.udnName}}
+          rng: {}
+        resources:
+          requests:
+            memory: {{.memory}}
+      networks:
+      - name: {{.udnName}}
+        pod: {}
+      volumes:
+      - containerDisk:
+          image: {{.containerDiskImage}}
+        name: rootdisk
+      - cloudInitNoCloud:
+          userData: |-
+            #cloud-config
+            users:
+              - name: cirros
+                shell: /bin/sh
+                lock_passwd: false
+                plain_text_passwd: "{{.vmPassword}}"
+            chpasswd:
+              expire: false
+            ssh_pwauth: true
+        name: cloudinitdisk
