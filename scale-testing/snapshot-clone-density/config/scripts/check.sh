@@ -57,7 +57,9 @@ EOF
     echo "Validation report saved to: ${report_file}"
 }
 
-if virtctl ssh --help 2>&1 | grep -qc "\-\-local-ssh "; then
+# Capture help first: grep -q under pipefail can SIGPIPE virtctl (exit 141).
+ssh_help=$(virtctl ssh --help 2>&1 || true)
+if grep -q -- "--local-ssh " <<<"${ssh_help}"; then
     LOCAL_SSH="--local-ssh"
 else
     LOCAL_SSH=""
@@ -349,10 +351,11 @@ function check_vm_running() {
     local phase_duration node_count
     phase_duration=$(($(date +%s) - phase_start_time))
     log_validation_end "${overall_status}" "${phase_duration}s"
+    # Tolerate oc failure without a second || echo that doubles the count under pipefail.
     # shellcheck disable=SC2086
-    node_count=$(oc get vmi ${ns_flag} -l "${label_selector}" \
-        -o jsonpath='{range .items[*]}{.status.nodeName}{"\n"}{end}' 2>/dev/null |
-        sort -u | wc -l || echo "0")
+    node_count=$({ oc get vmi ${ns_flag} -l "${label_selector}" \
+        -o jsonpath='{range .items[*]}{.status.nodeName}{"\n"}{end}' 2>/dev/null || true; } |
+        sed '/^$/d' | sort -u | wc -l)
 
     write_vm_running_report "${namespace}" "${label_key}" "${label_value}" \
         "${total_vms}" "${running_vms}" "${node_count}" "${phase_duration}" \
