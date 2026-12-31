@@ -1,0 +1,87 @@
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  labels:
+    kubevirt-vm: vm-{{.name}}-{{.counter}}-{{.Replica}}
+    test-type: direct-snapshot-density
+  {{range $key, $value := .vmLabels }}
+    {{ $key }}: {{ $value }}
+  {{end}}
+  name: "{{.name}}-{{.counter}}-{{.Replica}}"
+spec:
+  runStrategy: {{ if .VMIrunning }}Always{{ else }}Halted{{ end }}
+  template:
+    metadata:
+      labels:
+        kubevirt-vm: vm-{{.name}}-{{.counter}}-{{.Replica}}
+        kubevirt.io/os: alpine
+        test-type: direct-snapshot-density
+      {{range $key, $value := .vmLabels }}
+        {{ $key }}: {{ $value }}
+      {{end}}
+    spec:
+      {{- if and (eq .scaleMode "single-node") .targetNode }}
+      nodeSelector:
+        {{ .nodeSelectorLabel }}: {{ .targetNode }}
+      {{- end }}
+      domain:
+        cpu:
+          cores: 1
+        devices:
+          disks:
+          - disk:
+              bus: virtio
+            name: rootdisk
+          - disk:
+              bus: virtio
+            name: cloudinitdisk
+          interfaces:
+          - masquerade: {}
+            model: virtio
+            name: default
+          networkInterfaceMultiqueue: false
+          rng: {}
+        resources:
+          requests:
+            memory: {{.memory}}
+            cpu: {{.cpuRequest}}
+          limits:
+            memory: {{.memory}}
+            cpu: {{.cpuLimit}}
+      accessCredentials:
+      - sshPublicKey:
+          propagationMethod:
+            qemuGuestAgent:
+              users:
+                - alpine
+          source:
+            secret:
+              secretName: "{{ .sshPublicKeySecret }}"
+      networks:
+      - name: default
+        pod: {}
+      volumes:
+      # Root disk: pre-created PVC from VolumeSnapshot (no dataVolumeTemplates / CDI).
+      - persistentVolumeClaim:
+          claimName: "{{ .pvcClonePrefix }}-{{.counter}}-{{.Replica}}"
+        name: rootdisk
+      - cloudInitNoCloud:
+          userData: |-
+            #cloud-config
+            users:
+              - name: alpine
+                shell: /bin/ash
+                sudo: ALL=(ALL) NOPASSWD:ALL
+                lock_passwd: false
+                plain_text_passwd: alpine
+            ssh_pwauth: true
+            chpasswd:
+                expire: false
+            package_update: true
+            packages:
+              - qemu-guest-agent
+            runcmd:
+              - apk add qemu-guest-agent
+              - rc-update add qemu-guest-agent default
+              - service qemu-guest-agent start
+        name: cloudinitdisk

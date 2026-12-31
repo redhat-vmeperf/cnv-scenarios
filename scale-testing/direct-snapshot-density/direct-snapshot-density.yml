@@ -1,0 +1,172 @@
+{{- $PROM := .PROM -}}
+{{- $PROM_TOKEN := .PROM_TOKEN -}}
+{{- $kubeBurnerFQDN := "kube-burner.io" -}}
+{{- $testName := .testName | default "cnv-direct-snapshot-density" -}}
+{{- $vmName := $testName -}}
+{{- $sourceStorageSizeStr := (list (.sourceStorageSize | toString) "Mi") | join "" -}}
+{{- $vmStorageSizeStr := (list (.vmStorageSize | toString) "Mi") | join "" -}}
+{{- $jobCounterLabelKey := (list $testName "." $kubeBurnerFQDN "/counter") | join "" -}}
+{{- $jobCounterLabelValue := (list "counter-" (.counter | toString )) | join "" -}}
+{{- $testNamespacesLabelKey := (list $kubeBurnerFQDN "/test-name") | join "" -}}
+{{- $testNamespacesLabelValue := $testName -}}
+{{- $namespaceCount := .namespaceCount | default 1 -}}
+{{- $vmsPerNamespace := .vmsPerNamespace | default 2 -}}
+{{- $namespacePrefix := .testNamespacePrefix | default "cnv-direct-snapshot-density" -}}
+{{- $sourcePvcName := .sourcePvcName | default "golden-source" -}}
+{{- $sourceSnapshotName := .sourceSnapshotName | default "golden-snapshot" -}}
+{{- $pvcClonePrefix := .pvcClonePrefix | default "pvcclone" -}}
+---
+global:
+  measurements:
+  - name: vmiLatency
+  - name: pvcLatency
+metricsEndpoints:
+- indexer:
+    type: local
+    metricsDirectory: "{{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter | toString }}"
+{{- if .esServer }}
+- endpoint: {{ .PROM }}
+  token: {{ .PROM_TOKEN }}
+  metrics: [../../config/metrics-profiles/kubevirt-metrics.yaml]
+  indexer:
+    type: elastic
+    defaultIndex: {{ .testName }}
+    esServers: [{{ .esServer }}]
+    insecureSkipVerify: true
+{{- end }}
+jobs:
+{{ if eq (.counter | int) 0 }}
+- name: start-fresh
+  jobType: delete
+  waitForDeletion: true
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  qps: 5
+  burst: 10
+  objects:
+  - kind: Namespace
+    labelSelector:
+      {{ $testNamespacesLabelKey }}: {{ $testName }}
+{{ end }}
+
+# Step 1: import golden image once per namespace (CDI bootstrap only)
+- name: create-source-dv
+  jobType: create
+  jobIterations: {{ $namespaceCount }}
+  qps: 5
+  burst: 10
+  namespacedIterations: true
+  namespace: {{ $namespacePrefix }}
+  namespaceLabels:
+    {{ $testNamespacesLabelKey }}: {{ $testNamespacesLabelValue }}
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  jobPause: {{ .jobPause }}
+  cleanup: false
+  objects:
+  - objectTemplate: source-datavolume.yml
+    replicas: 1
+    waitOptions:
+      customStatusPaths:
+      - key: '.phase'
+        value: 'Succeeded'
+    inputVars:
+      name: {{ $sourcePvcName }}
+      storage: {{ $sourceStorageSizeStr }}
+      imageUrl: {{ .imageUrl }}
+      storageclass: {{ .storageClassName }}
+      volumemode: Block
+
+# Step 2: VolumeSnapshot of golden PVC
+- name: create-volume-snapshot
+  jobType: create
+  jobIterations: {{ $namespaceCount }}
+  qps: 5
+  burst: 10
+  namespacedIterations: true
+  namespace: {{ $namespacePrefix }}
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  jobPause: {{ .jobPause }}
+  cleanup: false
+  objects:
+  - objectTemplate: volume-snapshot.yml
+    replicas: 1
+    waitOptions:
+      customStatusPaths:
+      # Compare as string: YAML bool true can mismatch kube-burner's string waiter.
+      - key: '(.readyToUse|tostring)'
+        value: "true"
+    inputVars:
+      name: {{ $sourceSnapshotName }}
+      sourcePvcName: {{ $sourcePvcName }}
+      volumeSnapshotClassName: {{ .volumeSnapshotClassName }}
+
+# Step 3: per-VM PVC from VolumeSnapshot (CSI hot path; no CDI)
+- name: create-clone-pvcs
+  jobType: create
+  jobIterations: {{ $namespaceCount }}
+  qps: {{ .qpsCreate }}
+  burst: {{ .burstCreate }}
+  namespacedIterations: true
+  namespace: {{ $namespacePrefix }}
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  jobPause: {{ .jobPause }}
+  cleanup: false
+  defaultMissingKeysWithZero: true
+  objects:
+  - objectTemplate: clone-pvc.yml
+    replicas: {{ $vmsPerNamespace }}
+    waitOptions:
+      customStatusPaths:
+      - key: '.phase'
+        value: 'Bound'
+    inputVars:
+      name: {{ $pvcClonePrefix }}
+      counter: {{ .counter | toString }}
+      sourceSnapshotName: {{ $sourceSnapshotName }}
+      storage: {{ $vmStorageSizeStr }}
+      storageclass: {{ .storageClassName }}
+      volumemode: Block
+
+# Step 4: VMs attach pre-cloned PVCs (no dataVolumeTemplates)
+- name: create-vms
+  jobType: create
+  jobIterations: {{ $namespaceCount }}
+  qps: {{ .qpsCreate }}
+  burst: {{ .burstCreate }}
+  namespacedIterations: true
+  namespace: {{ $namespacePrefix }}
+  verifyObjects: true
+  errorOnVerify: true
+  jobIterationDelay: 20s
+  waitWhenFinished: false
+  podWait: true
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  jobPause: {{ .jobPause }}
+  cleanup: false
+  defaultMissingKeysWithZero: true
+  beforeCleanup: "config/scripts/check.sh check_vm_running {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} all {{ .privateKey }} {{ .vmUser }} {{ .percentage_of_vms_to_validate | default 25 }} {{ .max_ssh_retries | default 8 }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} {{ .guestOS | default "linux" }}"
+  objects:
+  # No runOnce: with namespacedIterations each ns needs its own SSH secret.
+  - objectTemplate: templates/ssh-secret.yml
+    replicas: 1
+    inputVars:
+      name: {{ $testName }}-ssh
+      publicKey: {{ .publicKey }}
+  - objectTemplate: vm-direct-snapshot-template.yml
+    replicas: {{ $vmsPerNamespace }}
+    waitOptions:
+      labelSelector:
+        {{ $jobCounterLabelKey }}: {{ $jobCounterLabelValue }}
+    inputVars:
+      name: {{ $vmName }}
+      counter: {{ .counter | toString }}
+      sshPublicKeySecret: {{ $testName }}-ssh
+      pvcClonePrefix: {{ $pvcClonePrefix }}
+      cpuRequest: {{ .vmCpuRequest }}
+      cpuLimit: {{ .vmCpuLimit }}
+      memory: {{ .vmMemory }}
+      scaleMode: {{ .scaleMode | default "multi-node" }}
+      targetNode: {{ .targetNode }}
+      nodeSelectorLabel: {{ .nodeSelectorLabel }}
+      VMIrunning: true
+      vmLabels:
+        {{ $jobCounterLabelKey }}: {{ $jobCounterLabelValue }}
