@@ -3,8 +3,11 @@
 {{- $kubeBurnerFQDN := "kube-burner.io" -}}
 {{- $testName := .testName | default "cnv-snapshot-clone-density" -}}
 {{- $vmName := $testName -}}
-{{- $sourceStorageSizeStr := (list (.sourceStorageSize | toString) "Mi") | join "" -}}
-{{- $vmStorageSizeStr := (list (.vmStorageSize | toString) "Mi") | join "" -}}
+{{- /* Bare integers are MiB (suite default). Values with a unit (5Gi) are kept as-is. */ -}}
+{{- $srcSize := .sourceStorageSize | toString -}}
+{{- $vmSize := .vmStorageSize | toString -}}
+{{- $sourceStorageSizeStr := ternary (printf "%sMi" $srcSize) $srcSize (regexMatch "^[0-9]+$" $srcSize) -}}
+{{- $vmStorageSizeStr := ternary (printf "%sMi" $vmSize) $vmSize (regexMatch "^[0-9]+$" $vmSize) -}}
 {{- $jobCounterLabelKey := (list $testName "." $kubeBurnerFQDN "/counter") | join "" -}}
 {{- $jobCounterLabelValue := (list "counter-" (.counter | toString )) | join "" -}}
 {{- $testNamespacesLabelKey := (list $kubeBurnerFQDN "/test-name") | join "" -}}
