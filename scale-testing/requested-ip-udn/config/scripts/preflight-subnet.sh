@@ -202,8 +202,10 @@ apply_overlap_policy() {
         return 1
     fi
     if [[ "${nmstate_flag}" != "true" ]]; then
-        echo "WARN: [requested-ip-udn] NMState NodeNetworkState is unavailable; physical overlap check skipped" >&2
-    elif ((physical_count > 0)); then
+        echo "WARN: [requested-ip-udn] NMState NodeNetworkState is unavailable; only node annotations were checked for physical overlap" >&2
+    fi
+    # Always evaluate physicalOverlaps (node-primary-ifaddr / host-cidrs), even without NMState.
+    if ((physical_count > 0)); then
         jq -r '.physicalOverlaps[] | "  physical overlap: \(.cidr) (\(.source))"' <<<"${analysis}" >&2
         if [[ "${allow}" == "true" ]]; then
             echo "WARN: [requested-ip-udn] physical overlap allowed by allowSubnetOverlap=true" >&2
