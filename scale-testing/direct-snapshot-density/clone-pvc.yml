@@ -1,0 +1,19 @@
+# Per-VM PVC restored from VolumeSnapshot (no CDI / DataVolume in hot path).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    test-type: direct-snapshot-density
+  name: "{{.name}}-{{.counter}}-{{.Replica}}"
+spec:
+  accessModes:
+  - ReadWriteMany
+  storageClassName: {{.storageclass}}
+  volumeMode: {{.volumemode}}
+  resources:
+    requests:
+      storage: {{.storage}}
+  dataSource:
+    name: {{.sourceSnapshotName}}
+    kind: VolumeSnapshot
+    apiGroup: snapshot.storage.k8s.io
