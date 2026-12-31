@@ -92,8 +92,9 @@ jobs:
     replicas: 1
     waitOptions:
       customStatusPaths:
-      - key: '.readyToUse'
-        value: true
+      # Compare as string: YAML bool true can mismatch kube-burner's string waiter.
+      - key: '(.readyToUse|tostring)'
+        value: "true"
     inputVars:
       name: {{ $sourceSnapshotName }}
       sourcePvcName: {{ $sourcePvcName }}
