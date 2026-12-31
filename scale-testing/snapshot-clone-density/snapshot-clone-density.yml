@@ -1,0 +1,151 @@
+{{- $PROM := .PROM -}}
+{{- $PROM_TOKEN := .PROM_TOKEN -}}
+{{- $kubeBurnerFQDN := "kube-burner.io" -}}
+{{- $testName := .testName | default "cnv-snapshot-clone-density" -}}
+{{- $vmName := $testName -}}
+{{- $sourceStorageSizeStr := (list (.sourceStorageSize | toString) "Mi") | join "" -}}
+{{- $vmStorageSizeStr := (list (.vmStorageSize | toString) "Mi") | join "" -}}
+{{- $jobCounterLabelKey := (list $testName "." $kubeBurnerFQDN "/counter") | join "" -}}
+{{- $jobCounterLabelValue := (list "counter-" (.counter | toString )) | join "" -}}
+{{- $testNamespacesLabelKey := (list $kubeBurnerFQDN "/test-name") | join "" -}}
+{{- $testNamespacesLabelValue := $testName -}}
+{{- $namespaceCount := .namespaceCount | default 1 -}}
+{{- $vmsPerNamespace := .vmsPerNamespace | default 2 -}}
+{{- $namespacePrefix := .testNamespacePrefix | default "cnv-snapshot-clone-density" -}}
+{{- $cloneSource := .cloneSource | default "snapshot" -}}
+{{- $sourcePvcName := .sourcePvcName | default "golden-source" -}}
+{{- $sourceSnapshotName := .sourceSnapshotName | default "golden-snapshot" -}}
+---
+global:
+  measurements:
+  - name: vmiLatency
+  - name: pvcLatency
+metricsEndpoints:
+- indexer:
+    type: local
+    metricsDirectory: "{{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter | toString }}"
+{{- if .esServer }}
+- endpoint: {{ .PROM }}
+  token: {{ .PROM_TOKEN }}
+  metrics: [../../config/metrics-profiles/kubevirt-metrics.yaml]
+  indexer:
+    type: elastic
+    defaultIndex: {{ .testName }}
+    esServers: [{{ .esServer }}]
+    insecureSkipVerify: true
+{{- end }}
+jobs:
+{{ if eq (.counter | int) 0 }}
+- name: start-fresh
+  jobType: delete
+  waitForDeletion: true
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  qps: 5
+  burst: 10
+  objects:
+  - kind: Namespace
+    labelSelector:
+      {{ $testNamespacesLabelKey }}: {{ $testName }}
+{{ end }}
+
+# Step 1: import golden image once per namespace (safe path)
+- name: create-source-dv
+  jobType: create
+  jobIterations: {{ $namespaceCount }}
+  qps: 5
+  burst: 10
+  namespacedIterations: true
+  namespace: {{ $namespacePrefix }}
+  namespaceLabels:
+    {{ $testNamespacesLabelKey }}: {{ $testNamespacesLabelValue }}
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  jobPause: {{ .jobPause }}
+  cleanup: false
+  objects:
+  - objectTemplate: source-datavolume.yml
+    replicas: 1
+    waitOptions:
+      customStatusPaths:
+      - key: '.phase'
+        value: 'Succeeded'
+    inputVars:
+      name: {{ $sourcePvcName }}
+      storage: {{ $sourceStorageSizeStr }}
+      imageUrl: {{ .imageUrl }}
+      storageclass: {{ .storageClassName }}
+      volumemode: Block
+
+{{- if eq $cloneSource "snapshot" }}
+# Step 2: VolumeSnapshot of golden PVC (Purti / CNV-95003 path)
+- name: create-volume-snapshot
+  jobType: create
+  jobIterations: {{ $namespaceCount }}
+  qps: 5
+  burst: 10
+  namespacedIterations: true
+  namespace: {{ $namespacePrefix }}
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  jobPause: {{ .jobPause }}
+  cleanup: false
+  objects:
+  - objectTemplate: volume-snapshot.yml
+    replicas: 1
+    waitOptions:
+      customStatusPaths:
+      - key: '.readyToUse'
+        value: true
+    inputVars:
+      name: {{ $sourceSnapshotName }}
+      sourcePvcName: {{ $sourcePvcName }}
+      volumeSnapshotClassName: {{ .volumeSnapshotClassName }}
+{{- end }}
+
+# Step 3: VMs clone via source.snapshot (default) or source.pvc (A/B)
+- name: create-vms
+  jobType: create
+  jobIterations: {{ $namespaceCount }}
+  qps: {{ .qpsCreate }}
+  burst: {{ .burstCreate }}
+  namespacedIterations: true
+  namespace: {{ $namespacePrefix }}
+  verifyObjects: true
+  errorOnVerify: true
+  jobIterationDelay: 20s
+  waitWhenFinished: false
+  podWait: true
+  maxWaitTimeout: {{ .maxWaitTimeout }}
+  jobPause: {{ .jobPause }}
+  cleanup: false
+  defaultMissingKeysWithZero: true
+  beforeCleanup: "config/scripts/check.sh check_vm_running {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} all {{ .privateKey }} {{ .vmUser }} {{ .percentage_of_vms_to_validate | default 25 }} {{ .max_ssh_retries | default 8 }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} {{ .guestOS | default "linux" }}"
+  objects:
+  - objectTemplate: templates/ssh-secret.yml
+    runOnce: true
+    replicas: 1
+    inputVars:
+      name: {{ $testName }}-ssh
+      publicKey: {{ .publicKey }}
+  - objectTemplate: vm-snapshot-clone-template.yml
+    replicas: {{ $vmsPerNamespace }}
+    waitOptions:
+      labelSelector:
+        {{ $jobCounterLabelKey }}: {{ $jobCounterLabelValue }}
+    inputVars:
+      name: {{ $vmName }}
+      counter: {{ .counter | toString }}
+      sshPublicKeySecret: {{ $testName }}-ssh
+      cloneSource: {{ $cloneSource }}
+      sourcePvcName: {{ $sourcePvcName }}
+      sourceSnapshotName: {{ $sourceSnapshotName }}
+      cpuRequest: {{ .vmCpuRequest }}
+      cpuLimit: {{ .vmCpuLimit }}
+      memory: {{ .vmMemory }}
+      storage: {{ $vmStorageSizeStr }}
+      storageclass: {{ .storageClassName }}
+      volumemode: Block
+      VMIrunning: true
+      scaleMode: {{ .scaleMode | default "multi-node" }}
+      targetNode: {{ .targetNode }}
+      nodeSelectorLabel: {{ .nodeSelectorLabel }}
+      vmLabels:
+        {{ $jobCounterLabelKey }}: {{ $jobCounterLabelValue }}
