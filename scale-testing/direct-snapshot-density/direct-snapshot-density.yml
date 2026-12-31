@@ -3,8 +3,11 @@
 {{- $kubeBurnerFQDN := "kube-burner.io" -}}
 {{- $testName := .testName | default "cnv-direct-snapshot-density" -}}
 {{- $vmName := $testName -}}
-{{- $sourceStorageSizeStr := (list (.sourceStorageSize | toString) "Mi") | join "" -}}
-{{- $vmStorageSizeStr := (list (.vmStorageSize | toString) "Mi") | join "" -}}
+{{- /* Bare integers are MiB (suite default). Values with a unit (5Gi) are kept as-is. */ -}}
+{{- $srcSize := .sourceStorageSize | toString -}}
+{{- $vmSize := .vmStorageSize | toString -}}
+{{- $sourceStorageSizeStr := ternary (printf "%sMi" $srcSize) $srcSize (regexMatch "^[0-9]+$" $srcSize) -}}
+{{- $vmStorageSizeStr := ternary (printf "%sMi" $vmSize) $vmSize (regexMatch "^[0-9]+$" $vmSize) -}}
 {{- $jobCounterLabelKey := (list $testName "." $kubeBurnerFQDN "/counter") | join "" -}}
 {{- $jobCounterLabelValue := (list "counter-" (.counter | toString )) | join "" -}}
 {{- $testNamespacesLabelKey := (list $kubeBurnerFQDN "/test-name") | join "" -}}
@@ -112,12 +115,10 @@ jobs:
   cleanup: false
   defaultMissingKeysWithZero: true
   objects:
+  # Do not wait for Bound here: WaitForFirstConsumer classes stay Pending until
+  # create-vms attaches a consumer. Existence is enough; podWait binds later.
   - objectTemplate: clone-pvc.yml
     replicas: {{ $vmsPerNamespace }}
-    waitOptions:
-      customStatusPaths:
-      - key: '.phase'
-        value: 'Bound'
     inputVars:
       name: {{ $pvcClonePrefix }}
       counter: {{ .counter | toString }}
@@ -143,7 +144,7 @@ jobs:
   jobPause: {{ .jobPause }}
   cleanup: false
   defaultMissingKeysWithZero: true
-  beforeCleanup: "config/scripts/check.sh check_vm_running {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} all {{ .privateKey }} {{ .vmUser }} {{ .percentage_of_vms_to_validate | default 25 }} {{ .max_ssh_retries | default 8 }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} {{ .guestOS | default "linux" }}"
+  beforeCleanup: "config/scripts/check.sh check_vm_running {{ $jobCounterLabelKey }} {{ $jobCounterLabelValue }} all {{ .privateKey }} {{ .vmUser }} {{ .percentage_of_vms_to_validate | default 25 }} {{ .max_ssh_retries | default 8 }} {{ .resultsPath }}/{{ .runTimestamp }}/iteration-{{ .counter }} {{ .guestOS | default "linux" }} {{ .UUID }}"
   objects:
   # No runOnce: with namespacedIterations each ns needs its own SSH secret.
   - objectTemplate: templates/ssh-secret.yml
